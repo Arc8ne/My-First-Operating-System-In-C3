@@ -1,0 +1,3 @@
+build/
+out/
+iso/boot/kernel.elf

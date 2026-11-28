@@ -1,0 +1,38 @@
+{
+  "langrev": "1",
+  "warnings": [ "no-unused" ],
+  "dependency-search-paths": [ "lib" ],
+  "dependencies": [ ],
+  "authors": [ "Arcane" ],
+  "version": "0.1.0",
+  "build-dir": "build",
+  "output": "build",
+  "targets": {
+    "boot-stub": {
+      "type": "prepare",
+      "exec-dir": ".",
+      "exec": ["nasm -f elf32 src/boot.nasm -o build/obj/elf-x86/boot.o"]
+    },
+    "kernel.elf": {
+      "type": "executable",
+      "target": "elf-x86",
+      "link-libc": false,
+      "no-entry": true,
+      "reloc": "none",
+      "memory-env": "none",
+      "use-stdlib": false,
+      "link-args": ["-T", "kernel.ld"],
+      "depends-on": ["boot-stub"],
+      "sources": ["src/**", "build/obj/elf-x86/boot.o"],
+      "output": "iso/boot"
+    },
+    "iso": {
+      "type": "prepare",
+      "depends-on": ["kernel.elf"],
+      "exec": ["create-iso.c3"],
+      "exec-dir": "build"
+    }
+  },
+  "cpu": "generic",
+  "opt": "O0"
+}

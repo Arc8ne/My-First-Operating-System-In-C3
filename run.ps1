@@ -1,0 +1,1 @@
+qemu-system-i386 -boot d -cdrom build/os.iso -debugcon stdio
