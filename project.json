@@ -22,8 +22,7 @@
       "memory-env": "none",
       "use-stdlib": false,
       "link-args": ["-T", "kernel.ld"],
-      "depends-on": ["boot-stub"],
-      "sources": ["src/**", "build/obj/elf-x86/boot.o"],
+      "sources": ["src/**"],
       "output": "iso/boot"
     },
     "iso": {
@@ -31,6 +30,11 @@
       "depends-on": ["kernel.elf"],
       "exec": ["create-iso.c3"],
       "exec-dir": "build"
+    },
+    "tests": {
+      "type": "executable",
+      "sources": ["src/lib/**"],
+      "test-sources": ["test/**"]
     }
   },
   "cpu": "generic",

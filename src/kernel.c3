@@ -1,32 +1,117 @@
 module kernel;
 
+import multiboot_2_header;
+import gdt;
 import debug_port;
+import com1_serial_port;
+import io;
+// import interrupt_descriptors;
 
-struct CodeSegment {
-  uint base;
+char[16384] stack;
+
+fn void start() @naked @noreturn @export @asmname("start") {
+  // At this point of execution:
+  // - The bootloader (i.e. GRUB) has loaded the kernel into 32-bit protected mode on an x86 system.
+  // - Interrupts are disabled.
+  // - Paging is disabled.
+  // - The processor state is as defined in the Multiboot standard.
+  // - The kernel has full control of the CPU.
+  // - The kernel can only make use of hardware features and any code it provides as part of itself.
+  // - There are no security restrictions, safeguards, and debugging mechanisms apart from what the kernel provides itself.
+
+  // Ensure that interrupts are disabled until we set up an IDT.
+  asm("cli");
+
+  // Set up the stack (which is required by higher-level languages like C & C3).
+  asm {
+    movl $esp, &stack;
+  }
+
+  // At this stage, crucial processor state should be initialized before the high-level kernel is entered as it is best to minimize the early environment where crucial features are offline. Since the processor has not been fully initialized yet, features such as floating point instructions and instruction set extensions will not have been initialized yet. C++ features like global constructors and exceptions will require runtime support to work.
+  // The following tasks should be completed at this stage:
+  // - Loading the GDT.
+  // - Enabling paging.
+  // - Initialize the floating point instructions feature of the processor.
+  // - Initialize the instruction set extensions of the processor.
+
+  asm($$sprintf("cmp %%eax, %s", multiboot_2_header::MAGIC));
+  asm {
+    // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
+    movl $ebx, multiboot2_info_ptr;
+  }
+  // The ABI requires the stack to be 16-byte aligned at the time of the call instruction (which pushes a return pointer that is 4 bytes in size afterwards). Since the stack was originally 16-byte aligned and we have pushed 0 (which is a multiple of 16) bytes of data onto it so far, the alignment has been preserved and thus the call is well-defined.
+  asm("call kernel_main");
+  asm(`
+    HALT:
+      hlt
+      jmp HALT
+  `);
 }
-struct DataSegment {
-  uint base;
+fn void init_gdtr() @naked {
+  asm($$sprintf(`
+    xchg %%bx, %%bx
+    lgdt gdt_descriptor
+    ljmp $$%s, $$LOAD_SEGMENT_REGISTERS
+    LOAD_SEGMENT_REGISTERS:
+      mov $$%s, %%ax
+      mov %%ax, %%ds
+      mov %%ax, %%es
+      mov %%ax, %%fs
+      mov %%ax, %%gs
+      mov %%ax, %%ss
+      ret
+  `, gdt::KERNEL_CODE_SEGMENT_SELECTOR, gdt::KERNEL_DATA_SEGMENT_SELECTOR));
 }
-struct GdtDescriptor {
-  ushort size;
-  uint offset;
-}
+
 struct Multiboot2Info {
   uint total_size;
   uint reserved;
 }
 
-CodeSegment[*] code_segments = {{}};
-DataSegment[*] data_segments = {{}};
-const ushort GDT_SIZE = ulong::size * (1 + code_segments.len + data_segments.len);
-char[GDT_SIZE] raw_gdt;
-GdtDescriptor gdt_descriptor @export @asmname("gdt_descriptor") = {
-  .size = GDT_SIZE - 1,
-  .offset = (uint)(void*)&raw_gdt,
-};
 Multiboot2Info* multiboot2_info_ptr @export @asmname("multiboot2_info_ptr");
-String[] interrupt_names;
+const NUM_INTERRUPTS = 256;
+String[NUM_INTERRUPTS] interrupt_names = {
+  [0] = "divide_error",
+  [1] = "debug_exception",
+  [2] = "nmi_exception",
+  [3] = "breakpoint",
+  [4] = "overflow",
+  [5] = "bound_range_exceeded",
+  [6] = "invalid_opcode",
+  [7] = "device_not_available",
+  [8] = "double_fault",
+  [9] = "coprocessor_segment_overrun",
+  [10] = "invalid_tss",
+  [11] = "segment_not_present",
+  [12] = "stack_segment_fault",
+  [13] = "general_protection",
+  [14] = "page_fault",
+  [15] = "intel_reserved",
+  [16] = "x87_fpu_floating_point_error",
+  [17] = "alignment_check",
+  [18] = "machine_check",
+  [19] = "simd_floating_point_exception",
+  [20] = "virtualization_exception",
+  [21] = "control_protection_exception",
+  [32] = "master_pic_irq_0",
+  [33] = "master_pic_irq_1",
+  [34] = "master_pic_irq_2",
+  [35] = "master_pic_irq_3",
+  [36] = "master_pic_irq_4",
+  [37] = "master_pic_irq_5",
+  [38] = "master_pic_irq_6",
+  [39] = "master_pic_irq_7",
+  [40] = "slave_pic_irq_0",
+  [41] = "slave_pic_irq_1",
+  [42] = "slave_pic_irq_2",
+  [43] = "slave_pic_irq_3",
+  [44] = "slave_pic_irq_4",
+  [45] = "slave_pic_irq_5",
+  [46] = "slave_pic_irq_6",
+  [47] = "slave_pic_irq_7",
+};
+
+// extern fn void init_gdtr(ushort code_segment_selector, ushort data_segment_selector);
 
 fn void generic_interrupt_handler(char interrupt_number) @export @asmname("generic_interrupt_handler") {
   String interrupt_name = "unknown";
@@ -36,6 +121,55 @@ fn void generic_interrupt_handler(char interrupt_number) @export @asmname("gener
   debug_port::printn("[Kernel] Interrupt: ", interrupt_number, ": ", interrupt_name);
 }
 
+const char MASTER_PIC_COMMAND_PORT = 0x20;
+const char MASTER_PIC_DATA_PORT = 0x21;
+const char SLAVE_PIC_COMMAND_PORT = 0xA0;
+const char SLAVE_PIC_DATA_PORT = 0xA1;
+// Note: ICW stands for initialization Control Word.
+const char ICW1_INIT = 0x10;
+// Indicates that ICW4 will be present.
+const char ICW1_ICW4 = 0x01;
+const char ICW4_8086 = 0x01;
+const char CASCADE_IRQ = 2;
+// This assumes that the system has 2 PICs which should be the case for most BIOS and modern systems.
+fn void remap_pic() {
+  char master_pic_vector_offset = 0x20;
+  char slave_pic_vector_offset = master_pic_vector_offset + 8;
+  // Start the initialization sequence (in cascade mode).
+  io::write_byte_to_io_port(MASTER_PIC_COMMAND_PORT, ICW1_INIT | ICW1_ICW4);
+  io::wait();
+  io::write_byte_to_io_port(SLAVE_PIC_COMMAND_PORT, ICW1_INIT | ICW1_ICW4);
+  io::wait();
+  io::write_byte_to_io_port(MASTER_PIC_DATA_PORT, master_pic_vector_offset);
+  io::wait();
+  io::write_byte_to_io_port(SLAVE_PIC_DATA_PORT, slave_pic_vector_offset);
+  io::wait();
+  // Indicate to the master PIC that there is a slave PIC at IRQ 2.
+  io::write_byte_to_io_port(MASTER_PIC_DATA_PORT, CASCADE_IRQ << 2);
+  io::wait();
+  // Indicate its cascade identity to the slave PIC.
+  io::write_byte_to_io_port(SLAVE_PIC_DATA_PORT, CASCADE_IRQ);
+  io::wait();
+  // Have both PICs use 8086 mode, not 8080 mode.
+  io::write_byte_to_io_port(MASTER_PIC_DATA_PORT, ICW4_8086);
+  io::wait();
+  io::write_byte_to_io_port(SLAVE_PIC_DATA_PORT, ICW4_8086);
+  io::wait();
+  // Unmask both PICs.
+  io::write_byte_to_io_port(MASTER_PIC_DATA_PORT, 0);
+  io::wait();
+  io::write_byte_to_io_port(SLAVE_PIC_DATA_PORT, 0);
+  io::wait();
+}
+
 fn void kernel_main() @export @asmname("kernel_main") {
-  debug_port::printn("[Kernel] Hello user.");
+  debug_port::printn("[Kernel] Initializing COM1 serial port...");
+  com1_serial_port::init();
+  debug_port::printn("[Kernel] Done.");
+  debug_port::printn("[Kernel] Initializing GDTR...");
+  init_gdtr();
+  debug_port::printn("[Kernel] Done.");
+  // debug_port::printn("[Kernel] Remapping PIC...");
+  // remap_pic();
+  // debug_port::printn("[Kernel] Done.");
 }

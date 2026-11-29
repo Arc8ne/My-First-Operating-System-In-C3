@@ -1,0 +1,4 @@
+#include bochs-cfgs/common
+display_library: x, options="gui_debug"
+romimage: file="$BXSHARE/BIOS-bochs-latest", address=0xfffe0000
+vgaromimage: file="$BXSHARE/VGABIOS-lgpl-latest"

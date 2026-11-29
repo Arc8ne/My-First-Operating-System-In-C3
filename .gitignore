@@ -1,3 +1,5 @@
 build/
 out/
 iso/boot/kernel.elf
+bochs-log.txt
+bx_enh_dbg.ini
