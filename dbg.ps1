@@ -1,0 +1,1 @@
+bochs -q -debugger -f .\bochs-cfgs\windows

@@ -1,0 +1,1 @@
+C3's inline assembly strings (`asm("...")`) are passed directly to LLVM's backend parser, which defaults to AT&T Assembly syntax.
