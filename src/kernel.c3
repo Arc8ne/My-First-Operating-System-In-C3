@@ -7,6 +7,8 @@ import com1_serial_port;
 import io;
 import interrupts;
 
+const uint MULTIBOOT_2_BOOTLOADER_MAGIC_NUMBER = 0x36D76289;
+
 char[16384] stack @export @asmname("stack") @used @nostrip @align(16);
 
 fn void start() @naked @noreturn @export @asmname("start") {
@@ -37,10 +39,11 @@ fn void start() @naked @noreturn @export @asmname("start") {
   // - Initialize the floating point instructions feature of the processor.
   // - Initialize the instruction set extensions of the processor.
 
-  asm(@sprintf("cmp %%eax, %s", multiboot_2_header::MAGIC));
-  // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
-  asm("mov %ebx, multiboot2_info_ptr");
-  // The ABI requires the stack to be 16-byte aligned at the time of the call instruction (which pushes a return pointer that is 4 bytes in size afterwards). Since the stack was originally 16-byte aligned and we have pushed 0 (which is a multiple of 16) bytes of data onto it so far, the alignment has been preserved and thus the call is well-defined.
+  asm(`
+    push %eax
+    mov %ebx, multiboot2_info_ptr
+  `);
+  // Note: The ABI requires the stack to be 16-byte aligned at the time of the call instruction (which pushes a return pointer that is 4 bytes in size afterwards).
   asm("call kernel_main");
   asm(`
     HALT:
@@ -162,14 +165,14 @@ fn void remap_pic() {
 
 fn void panic(String summary, String file, String function, int line, String fmt, any[] args) {
   debug_port::printn("A panic occurred.");
-  debug_port::printn("File: ", file);
-  debug_port::printn("Function: ", function);
-  debug_port::printn("Line: ", line);
-  debug_port::printn("Format string: ", fmt);
+  debug_port::printfn("File: %s", file);
+  debug_port::printfn("Function: %s", function);
+  debug_port::printfn("Line: %s", line);
+  debug_port::printfn("Format string: %s", fmt);
   if (args.len > 0) {
     debug_port::printn("Format string arguments:");
     foreach (any arg : args) {
-      debug_port::printn("- ", arg);
+      debug_port::printfn("- %s", arg);
     }
   } else {
     debug_port::printn("No arguments passed with format string.");
@@ -188,20 +191,25 @@ fn void call_all_init_functions() {
   }
 }
 
-fn void kernel_main() @export @asmname("kernel_main") {
+fn void kernel_main(uint received_multiboot_2_magic_number) @export @asmname("kernel_main") {
   builtin::panic = &panic;
   call_all_init_functions();
-  debug_port::printfn("Initializing COM1 serial port...");
+  if (received_multiboot_2_magic_number == MULTIBOOT_2_BOOTLOADER_MAGIC_NUMBER) {
+    debug_port::printn("Multiboot2 bootloader magic number check passed.");
+  } else {
+    debug_port::printfn("Multiboot2 bootloader magic number check failed. EAX register contained 0x%x instead.", received_multiboot_2_magic_number);
+  }
+  debug_port::printn("Initializing COM1 serial port...");
   com1_serial_port::init();
-  debug_port::printfn("Done.");
-  debug_port::printfn("Loading GDT...");
+  debug_port::printn("Done.");
+  debug_port::printn("Loading GDT...");
   load_gdt();
-  debug_port::printfn("Done.");
-  debug_port::printfn("Remapping PIC...");
+  debug_port::printn("Done.");
+  debug_port::printn("Remapping PIC...");
   remap_pic();
-  debug_port::printfn("Done.");
-  debug_port::printfn("Loading IDT...");
+  debug_port::printn("Done.");
+  debug_port::printn("Loading IDT...");
   interrupts::init_idt();
   interrupts::load_idt();
-  debug_port::printfn("Done.");
+  debug_port::printn("Done.");
 }

@@ -15,6 +15,11 @@ fn void print_string(String str) {
   }
 }
 
+fn void printn_string(String str) {
+  print_string(str);
+  print_char('\n');
+}
+
 fn String typeid_as_string(typeid type_id) {
   switch (type_id) {
     case bool: return "<bool>";
@@ -46,20 +51,20 @@ fn String typeid_as_string(typeid type_id) {
   }
 }
 
-fn void print(args...) {
-  foreach (arg : args) {
-    switch (arg.type) {
-      case String: print_string(*(String*)arg.ptr);
-      case any: print("Pointer: ", arg.ptr, "; Type: ", typeid_as_string(arg.type));
-      default: print_string(typeid_as_string(arg.type));
-    }
-  }
-}
-
-fn void printn(args...) {
-  print(...args);
-  print_char('\n');
-}
+// fn void print(args...) {
+//   foreach (arg : args) {
+//     switch (arg.type) {
+//       case String: print_string(*(String*)arg.ptr);
+//       case any: print("Pointer: ", arg.ptr, "; Type: ", typeid_as_string(arg.type));
+//       default: print_string(typeid_as_string(arg.type));
+//     }
+//   }
+// }
+//
+// fn void printn(args...) {
+//   print(...args);
+//   print_char('\n');
+// }
 
 struct DebugPortStream (OutStream) {
   char _phantom;
@@ -74,15 +79,23 @@ fn sz? DebugPortStream.write(&self, char[] chars) @dynamic {
   return chars.len;
 }
 DebugPortStream debug_port_stream;
-fn void printf(String fmt, args...) {
-  sz? num_chars_written = io::fprintf(&debug_port_stream, fmt, ...args);
-  if (catch err = num_chars_written) {
-    printn("An error was returned from a call to std::io::fprintf.");
+macro void print(x) {
+  if (catch err = io::fprint(&debug_port_stream, x)) {
+    printn_string("An error was returned from io::fprint in debug_port::print.");
   }
 }
-fn void printfn(String fmt, args...) {
-  sz? num_chars_written = io::fprintfn(&debug_port_stream, fmt, ...args);
-  if (catch err = num_chars_written) {
-    printn("An error was returned from a call to std::io::fprintfn.");
+macro void printn(x = "") {
+  if (catch err = io::fprintn(&debug_port_stream, x)) {
+    printn_string("An error was returned from io::fprintn in debug_port::printn.");
+  }
+}
+fn void printf(String format, args...) {
+  if (catch err = io::fprintf(&debug_port_stream, format, ...args)) {
+    printn_string("An error was returned from io::fprintf in debug_port::printf.");
+  }
+}
+fn void printfn(String format, args...) {
+  if (catch err = io::fprintfn(&debug_port_stream, format, ...args)) {
+    printn_string("An error was returned from io::fprintfn in debug_port::printfn.");
   }
 }
