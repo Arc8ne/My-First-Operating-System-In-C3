@@ -8,10 +8,14 @@
   "build-dir": "build",
   "output": "build",
   "targets": {
-    "boot-stub": {
-      "type": "prepare",
-      "exec-dir": ".",
-      "exec": ["nasm -f elf32 src/boot.nasm -o build/obj/elf-x86/boot.o"]
+    "llvm-compiler-rt-builtins": {
+      "type": "static-lib",
+      "target": "elf-x86",
+      "sources": ["llvm-compiler-rt-builtins-src/dummy.c3"],
+      "c-sources": ["llvm-compiler-rt-builtins-src/**"],
+      "c-include-dirs": ["llvm-compiler-rt-builtins-src"],
+      "cc": "C:/Program Files/LLVM/bin/clang.exe",
+      "cflags": "--target=i386-elf -ffreestanding"
     },
     "kernel.elf": {
       "type": "executable",
@@ -20,8 +24,8 @@
       "no-entry": true,
       "reloc": "none",
       "memory-env": "none",
-      "use-stdlib": false,
-      "link-args": ["-T", "kernel.ld"],
+      "use-stdlib": true,
+      "link-args": ["-T", "kernel.ld", "build/llvm-compiler-rt-builtins.a"],
       "sources": ["src/**"],
       "output": "iso/boot"
     },

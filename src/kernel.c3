@@ -5,9 +5,9 @@ import gdt;
 import debug_port;
 import com1_serial_port;
 import io;
-// import interrupt_descriptors;
+import interrupts;
 
-char[16384] stack;
+char[16384] stack @export @asmname("stack") @used @nostrip @align(16);
 
 fn void start() @naked @noreturn @export @asmname("start") {
   // At this point of execution:
@@ -23,9 +23,12 @@ fn void start() @naked @noreturn @export @asmname("start") {
   asm("cli");
 
   // Set up the stack (which is required by higher-level languages like C & C3).
-  asm {
-    movl $esp, &stack;
-  }
+  asm(
+    @sprintf(`
+      mov $$stack, %%esp
+      add $$%s, %%esp
+    `, stack.len)
+  );
 
   // At this stage, crucial processor state should be initialized before the high-level kernel is entered as it is best to minimize the early environment where crucial features are offline. Since the processor has not been fully initialized yet, features such as floating point instructions and instruction set extensions will not have been initialized yet. C++ features like global constructors and exceptions will require runtime support to work.
   // The following tasks should be completed at this stage:
@@ -34,11 +37,9 @@ fn void start() @naked @noreturn @export @asmname("start") {
   // - Initialize the floating point instructions feature of the processor.
   // - Initialize the instruction set extensions of the processor.
 
-  asm($$sprintf("cmp %%eax, %s", multiboot_2_header::MAGIC));
-  asm {
-    // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
-    movl $ebx, multiboot2_info_ptr;
-  }
+  asm(@sprintf("cmp %%eax, %s", multiboot_2_header::MAGIC));
+  // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
+  asm("mov %ebx, multiboot2_info_ptr");
   // The ABI requires the stack to be 16-byte aligned at the time of the call instruction (which pushes a return pointer that is 4 bytes in size afterwards). Since the stack was originally 16-byte aligned and we have pushed 0 (which is a multiple of 16) bytes of data onto it so far, the alignment has been preserved and thus the call is well-defined.
   asm("call kernel_main");
   asm(`
@@ -47,12 +48,11 @@ fn void start() @naked @noreturn @export @asmname("start") {
       jmp HALT
   `);
 }
-fn void init_gdtr() @naked {
-  asm($$sprintf(`
-    xchg %%bx, %%bx
-    lgdt gdt_descriptor
-    ljmp $$%s, $$LOAD_SEGMENT_REGISTERS
-    LOAD_SEGMENT_REGISTERS:
+fn void load_gdt() @naked {
+  asm(@sprintf(`
+    lgdtl gdt_descriptor
+    ljmp $$%s, $$load_segment_registers
+    load_segment_registers:
       mov $$%s, %%ax
       mov %%ax, %%ds
       mov %%ax, %%es
@@ -111,14 +111,12 @@ String[NUM_INTERRUPTS] interrupt_names = {
   [47] = "slave_pic_irq_7",
 };
 
-// extern fn void init_gdtr(ushort code_segment_selector, ushort data_segment_selector);
-
-fn void generic_interrupt_handler(char interrupt_number) @export @asmname("generic_interrupt_handler") {
+fn void generic_interrupt_handler(uint interrupt_number) @export @asmname("generic_interrupt_handler") {
   String interrupt_name = "unknown";
   if (interrupt_number < interrupt_names.len) {
     interrupt_name = interrupt_names[interrupt_number];
   }
-  debug_port::printn("[Kernel] Interrupt: ", interrupt_number, ": ", interrupt_name);
+  debug_port::printfn("Interrupt %s (0x%x): %s", interrupt_number, interrupt_number, interrupt_name);
 }
 
 const char MASTER_PIC_COMMAND_PORT = 0x20;
@@ -162,14 +160,48 @@ fn void remap_pic() {
   io::wait();
 }
 
+fn void panic(String summary, String file, String function, int line, String fmt, any[] args) {
+  debug_port::printn("A panic occurred.");
+  debug_port::printn("File: ", file);
+  debug_port::printn("Function: ", function);
+  debug_port::printn("Line: ", line);
+  debug_port::printn("Format string: ", fmt);
+  if (args.len > 0) {
+    debug_port::printn("Format string arguments:");
+    foreach (any arg : args) {
+      debug_port::printn("- ", arg);
+    }
+  } else {
+    debug_port::printn("No arguments passed with format string.");
+  }
+  asm("xchg %bx, %bx");
+  breakpoint();
+}
+
+alias InitFn = fn void();
+extern InitFn __init_array_start @asmname("__init_array_start");
+extern InitFn __init_array_end @asmname("__init_array_end");
+<* Required to be able to use C3 interfaces (dynamic dispatch) without panics at runtime due to uninitialized function/method pointers (uninitialized vtables). *>
+fn void call_all_init_functions() {
+  for (InitFn* init_fn = &__init_array_start; init_fn < &__init_array_end; init_fn++) {
+    (*init_fn)();
+  }
+}
+
 fn void kernel_main() @export @asmname("kernel_main") {
-  debug_port::printn("[Kernel] Initializing COM1 serial port...");
+  builtin::panic = &panic;
+  call_all_init_functions();
+  debug_port::printfn("Initializing COM1 serial port...");
   com1_serial_port::init();
-  debug_port::printn("[Kernel] Done.");
-  debug_port::printn("[Kernel] Initializing GDTR...");
-  init_gdtr();
-  debug_port::printn("[Kernel] Done.");
-  // debug_port::printn("[Kernel] Remapping PIC...");
-  // remap_pic();
-  // debug_port::printn("[Kernel] Done.");
+  debug_port::printfn("Done.");
+  debug_port::printfn("Loading GDT...");
+  load_gdt();
+  debug_port::printfn("Done.");
+  debug_port::printfn("Remapping PIC...");
+  remap_pic();
+  debug_port::printfn("Done.");
+  debug_port::printfn("Loading IDT...");
+  interrupts::init_idt();
+  interrupts::load_idt();
+  debug_port::printfn("Done.");
 }
