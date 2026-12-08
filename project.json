@@ -14,7 +14,7 @@
       "sources": ["llvm-compiler-rt-builtins-src/dummy.c3"],
       "c-sources": ["llvm-compiler-rt-builtins-src/**"],
       "c-include-dirs": ["llvm-compiler-rt-builtins-src"],
-      "cc": "C:/Program Files/LLVM/bin/clang.exe",
+      "cc": "${CC}",
       "cflags": "--target=i386-elf -ffreestanding"
     },
     "kernel.elf": {
