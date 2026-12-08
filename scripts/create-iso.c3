@@ -10,7 +10,7 @@ fn int main() {
     $case WIN32:
       cmd.push_all({"wsl", "grub-mkrescue"});
     $case LINUX:
-      cmd.push("grub-mkrescue2");
+      cmd.push("grub2-mkrescue");
     $default:
       io::eprintn("Unsupported OS detected.");
       return 1;

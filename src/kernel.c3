@@ -7,7 +7,7 @@ import com1_serial_port;
 import io;
 // import interrupt_descriptors;
 
-char[16384] stack;
+char[16384] stack @export @asmname("stack") @used @nostrip;
 
 fn void start() @naked @noreturn @export @asmname("start") {
   // At this point of execution:
@@ -26,6 +26,10 @@ fn void start() @naked @noreturn @export @asmname("start") {
   asm {
     movl $esp, &stack;
   }
+  // asm($$sprintf(`
+  //   mov $$stack, %%esp
+  //   add %s, %%esp
+  // `, stack.len));
 
   // At this stage, crucial processor state should be initialized before the high-level kernel is entered as it is best to minimize the early environment where crucial features are offline. Since the processor has not been fully initialized yet, features such as floating point instructions and instruction set extensions will not have been initialized yet. C++ features like global constructors and exceptions will require runtime support to work.
   // The following tasks should be completed at this stage:
@@ -35,10 +39,11 @@ fn void start() @naked @noreturn @export @asmname("start") {
   // - Initialize the instruction set extensions of the processor.
 
   asm($$sprintf("cmp %%eax, %s", multiboot_2_header::MAGIC));
+  // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
   asm {
-    // TODO: Handle case where the register does not contain the Multiboot 2 magic number which it is expected to contain at this exact point.
     movl $ebx, multiboot2_info_ptr;
   }
+  // asm("mov multiboot2_info_ptr, %ebx");
   // The ABI requires the stack to be 16-byte aligned at the time of the call instruction (which pushes a return pointer that is 4 bytes in size afterwards). Since the stack was originally 16-byte aligned and we have pushed 0 (which is a multiple of 16) bytes of data onto it so far, the alignment has been preserved and thus the call is well-defined.
   asm("call kernel_main");
   asm(`
@@ -68,7 +73,7 @@ struct Multiboot2Info {
   uint reserved;
 }
 
-Multiboot2Info* multiboot2_info_ptr @export @asmname("multiboot2_info_ptr");
+Multiboot2Info* multiboot2_info_ptr @export @asmname("multiboot2_info_ptr") @used @nostrip;
 const NUM_INTERRUPTS = 256;
 String[NUM_INTERRUPTS] interrupt_names = {
   [0] = "divide_error",
@@ -164,11 +169,11 @@ fn void remap_pic() {
 
 fn void kernel_main() @export @asmname("kernel_main") {
   debug_port::printn("[Kernel] Initializing COM1 serial port...");
-  com1_serial_port::init();
-  debug_port::printn("[Kernel] Done.");
-  debug_port::printn("[Kernel] Initializing GDTR...");
-  init_gdtr();
-  debug_port::printn("[Kernel] Done.");
+  // com1_serial_port::init();
+  // debug_port::printn("[Kernel] Done.");
+  // debug_port::printn("[Kernel] Initializing GDTR...");
+  // init_gdtr();
+  // debug_port::printn("[Kernel] Done.");
   // debug_port::printn("[Kernel] Remapping PIC...");
   // remap_pic();
   // debug_port::printn("[Kernel] Done.");
