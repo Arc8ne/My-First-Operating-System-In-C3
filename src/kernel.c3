@@ -191,6 +191,63 @@ fn void call_all_init_functions() {
   }
 }
 
+struct Multiboot2InfoTagHeader {
+  uint type;
+  uint size;
+}
+constset Multiboot2BootInfoTagType : uint {
+  ACPI_OLD_RSDP = 14,
+}
+alias Multiboot2VisitorCallback = fn bool(Multiboot2InfoTagHeader* multiboot2_info_tag_header);
+fn void visit_multiboot2_info(Multiboot2VisitorCallback callback) {
+  for (uptr curr = (uptr)multiboot2_info_ptr + Multiboot2Info::size; curr < (uptr)multiboot2_info_ptr + multiboot2_info_ptr.total_size;) {
+    Multiboot2InfoTagHeader* curr_multiboot2_info_tag_header = (Multiboot2InfoTagHeader*)curr;
+    bool should_continue = callback(curr_multiboot2_info_tag_header);
+    if (!should_continue) break;
+    curr += curr_multiboot2_info_tag_header.size;
+    while (curr % 8 != 0) curr++;
+  }
+}
+
+struct SdtHeader @packed {
+  char[4] signature;
+  uint length;
+  char revision;
+  char checksum;
+  char[6] oem_id;
+  char[8] oem_table_id;
+  uint oem_revision;
+  uint creator_id;
+  uint creator_revision;
+}
+<* Can be used when verifying the checksum of an SDT containing this header. *>
+fn char SdtHeader.get_sum(&self) {
+  char sum = 0;
+  char* base = (char*)self;
+  for (sz i = 0; i < SdtHeader::size; i++) {
+    sum += *(base + i);
+  }
+  return sum;
+}
+struct AcpiRsdt @packed {
+  SdtHeader sdt_header;
+}
+fn uint AcpiRsdt.num_entries(&self) {
+  return (self.sdt_header.length - SdtHeader::size) / 4;
+}
+struct Acpi1Rsdp @packed {
+  char[8] signature;
+  char checksum;
+  char[6] oem_id;
+  char revision;
+  AcpiRsdt* rsdt;
+}
+fn bool rsdp_seeker(Multiboot2InfoTagHeader* multiboot2_info_tag_header) {
+  if (multiboot2_info_tag_header.type != (uint)Multiboot2BootInfoTagType.ACPI_OLD_RSDP) return true;
+  debug_port::printn("Found ACPI RSDP.");
+  return false;
+}
+
 fn void kernel_main(uint received_multiboot_2_magic_number) @export @asmname("kernel_main") {
   builtin::panic = &panic;
   call_all_init_functions();
@@ -212,4 +269,7 @@ fn void kernel_main(uint received_multiboot_2_magic_number) @export @asmname("ke
   interrupts::init_idt();
   interrupts::load_idt();
   debug_port::printn("Done.");
+  debug_port::printfn("Total size of Multiboot2 information structure: %s", multiboot2_info_ptr.total_size);
+  debug_port::printn("Finding ACPI RSDP...");
+  visit_multiboot2_info(&rsdp_seeker);
 }
